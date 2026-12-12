@@ -171,6 +171,120 @@ To write your own, the receiver must speak NLTP v1 without encryption. The bundl
 package. It must listen on `NLTP_PEER_PORT` and send its acknowledgements back to the Pico's
 `NLTP_LOCAL_PORT`.
 
+## Home Assistant
+
+The bridge in [server/](server/) publishes plain JSON and does not use MQTT discovery, so Home
+Assistant needs its sensors set up once in YAML.
+
+### 1. MQTT broker and integration
+
+1. Install the **Mosquitto broker** add-on (Settings → Add-ons), or use any broker you already run.
+2. Add the **MQTT** integration (Settings → Devices & services) and point it at the broker.
+3. Create a Home Assistant user for the bridge (Settings → People → Users), and start the bridge with
+   that login and the broker's address:
+
+   ```sh
+   -e MQTT_HOST=192.168.1.10 -e MQTT_USERNAME=picowhanport -e MQTT_PASSWORD=secret
+   ```
+
+4. Check that data arrives: Settings → Devices & services → MQTT → **Configure** → *Listen to a topic*,
+   enter `picowhanport/data/#` and start listening. A message should show up for every telegram
+   (Swedish meters send one every 10 seconds). Note the topic, which ends in your `node_id`.
+
+Set `NODE_ID` in [main.c](main.c) (e.g. `#define NODE_ID "home"`) before you set up Home Assistant.
+Otherwise the topic may contain the Pico's board ID, and changes if you replace the Pico.
+
+### 2. Sensors
+
+Add this to `configuration.yaml` (or to a [package](https://www.home-assistant.io/docs/configuration/packages/)),
+with `home` in the topics replaced by your `node_id`, then restart Home Assistant (or reload
+*Manually configured MQTT entities* under Developer tools → YAML).
+
+```yaml
+mqtt:
+  sensor:
+    # Energy (kWh), for the Energy dashboard
+    - name: "Energy imported"
+      unique_id: picowhanport_home_active_energy_out
+      state_topic: picowhanport/data/home
+      value_template: "{{ value_json.active_energy_out | float }}"
+      unit_of_measurement: kWh
+      device_class: energy
+      state_class: total_increasing
+      device: &han_device
+        identifiers: [picowhanport_home]
+        name: HAN meter
+        manufacturer: picowhanport
+    - name: "Energy exported"
+      unique_id: picowhanport_home_active_energy_in
+      state_topic: picowhanport/data/home
+      value_template: "{{ value_json.active_energy_in | float }}"
+      unit_of_measurement: kWh
+      device_class: energy
+      state_class: total_increasing
+      device: *han_device
+
+    # Power (kW)
+    - name: "Power imported"
+      unique_id: picowhanport_home_active_power_out
+      state_topic: picowhanport/data/home
+      value_template: "{{ value_json.active_power_out | float }}"
+      unit_of_measurement: kW
+      device_class: power
+      state_class: measurement
+      expire_after: 60
+      device: *han_device
+    - name: "Power exported"
+      unique_id: picowhanport_home_active_power_in
+      state_topic: picowhanport/data/home
+      value_template: "{{ value_json.active_power_in | float }}"
+      unit_of_measurement: kW
+      device_class: power
+      state_class: measurement
+      expire_after: 60
+      device: *han_device
+
+    # Voltage (V) and current (A), per phase
+    - name: "L1 voltage"
+      unique_id: picowhanport_home_l1_voltage
+      state_topic: picowhanport/data/home
+      value_template: "{{ value_json.l1_voltage | float }}"
+      unit_of_measurement: V
+      device_class: voltage
+      state_class: measurement
+      expire_after: 60
+      device: *han_device
+    - name: "L1 current"
+      unique_id: picowhanport_home_l1_current
+      state_topic: picowhanport/data/home
+      value_template: "{{ value_json.l1_current | float }}"
+      unit_of_measurement: A
+      device_class: current
+      state_class: measurement
+      expire_after: 60
+      device: *han_device
+    # ...repeat the two above for l2_ and l3_
+```
+
+- All the sensors share one device, *HAN meter*, through the `&han_device` YAML anchor.
+- `| float` turns the string values (`"00011343.003"`) into numbers.
+- `expire_after: 60` marks a live reading unavailable if no telegram has arrived for a minute, so a
+  dead Pico doesn't leave a stale value on the dashboard. The energy totals leave it out so their
+  statistics have no gaps.
+- The other keys (per-phase power `l1_active_power_out` etc., and the reactive readings) work the same
+  way; see [src/han_json.c](src/han_json.c) for the list. Per-phase active power is in kW. Reactive
+  power is in kvar and reactive energy in kvarh: use `device_class: reactive_power` and
+  `device_class: reactive_energy` for those.
+- *Out* and *in* follow the meter's point of view: `active_energy_out` (OBIS 1.8.0) is energy delivered
+  **to** you, i.e. bought from the grid; `active_energy_in` (2.8.0) is energy you sent back, e.g. from
+  solar panels.
+
+### 3. Energy dashboard
+
+Under Settings → Dashboards → Energy → *Electricity grid*, add **Energy imported** as grid consumption
+and, if you have solar panels or other production, **Energy exported** as return to grid. The
+dashboard needs about an hour of data before it shows anything.
+
 ## Unit tests
 
 The parts that don't depend on hardware (JSON conversion, telegram framing, the UART buffer, the
