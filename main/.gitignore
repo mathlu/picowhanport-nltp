@@ -1,0 +1,5 @@
+build
+build-tests
+/CMakeLists.txt
+__pycache__/
+!.vscode/*

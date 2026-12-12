@@ -1,0 +1,17 @@
+# NLTP -> MQTT bridge for the Pico W HAN port reader.
+#
+# See README.md in this folder for how to build and run it.
+FROM docker.io/library/python:3.13-slim
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY server.py .
+
+RUN useradd --system --no-create-home bridge
+USER bridge
+
+ENV PYTHONUNBUFFERED=1
+EXPOSE 9192/udp
+CMD ["python", "server.py"]

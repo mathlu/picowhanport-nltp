@@ -1,0 +1,103 @@
+# Generated Cmake Pico project file
+
+cmake_minimum_required(VERSION 3.13)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# == Local settings ==================================================================
+# This file is not committed (see .gitignore). CMakeLists.txt.example is the committed template:
+# copy it to CMakeLists.txt and fill in these values. Avoid the characters " \ ; and $ in them,
+# or escape them for CMake.
+set(WIFI_SSID        "your-network")
+set(WIFI_PSK         "your-password")
+set(WIFI_HOSTNAME    "HANMeter")         # name sent to the DHCP server
+set(NLTP_PEER_IP     "192.168.1.100")     # receiver's IPv4 address
+set(NLTP_PEER_PORT   9192)                  # receiver's UDP port
+set(NLTP_LOCAL_PORT  9001)                  # the receiver sends NLTP ACKs back to this port
+set(NLTP_CONN_ID     1234)                  # this sender's NLTP connection ID
+set(HAN_LOOPBACK_TEST 0)                    # 1: test without a meter (jumper GPIO0 to GPIO1)
+# =====================================================================================
+
+# Initialise pico_sdk from installed location
+# (note this can come from environment, CMake cache etc)
+
+# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
+if(WIN32)
+    set(USERHOME $ENV{USERPROFILE})
+else()
+    set(USERHOME $ENV{HOME})
+endif()
+set(sdkVersion 2.3.1)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion 2.3.1)
+set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
+if (EXISTS ${picoVscode})
+    include(${picoVscode})
+endif()
+# ====================================================================================
+set(PICO_BOARD pico_w CACHE STRING "Board type")
+
+# Pull in Raspberry Pi Pico SDK (must be before project)
+include(pico_sdk_import.cmake)
+
+project(main C CXX ASM)
+
+# Initialise the Raspberry Pi Pico SDK
+pico_sdk_init()
+
+# Add executable. Default name is the project name, version 0.1
+
+set(NLTP_C_SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/nltp/csrc")
+
+add_executable(main
+        main.c
+        src/han_framer.c
+        src/han_json.c
+        src/status_led.c
+        src/wifi_monitor.c
+        ${NLTP_C_SRC_DIR}/nltp_core.c
+        ${NLTP_C_SRC_DIR}/nltp_sha256.c
+)
+
+# Use the small sender-only endpoint profile for the Pico W.
+target_compile_definitions(main PRIVATE NLTP_TX_ONLY=1)
+
+pico_set_program_name(main "main")
+pico_set_program_version(main "0.1")
+
+# Modify the below lines to enable/disable output over UART/USB
+pico_enable_stdio_uart(main 0)
+pico_enable_stdio_usb(main 1)
+
+# Add the standard library to the build
+target_link_libraries(main
+        pico_stdlib
+        pico_cyw43_arch_lwip_poll
+        hardware_uart
+        hardware_watchdog
+        pico_unique_id
+)
+
+# Add the standard include files to the build
+target_include_directories(main PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+        ${CMAKE_CURRENT_LIST_DIR}/src
+        ${NLTP_C_SRC_DIR}
+)
+
+# Local settings from the top of this file
+target_compile_definitions(main PRIVATE
+        WIFI_SSID="${WIFI_SSID}"
+        WIFI_PSK="${WIFI_PSK}"
+        CYW43_HOST_NAME="${WIFI_HOSTNAME}"
+        NLTP_PEER_IP="${NLTP_PEER_IP}"
+        NLTP_PEER_PORT=${NLTP_PEER_PORT}
+        NLTP_LOCAL_PORT=${NLTP_LOCAL_PORT}
+        NLTP_CONN_ID=${NLTP_CONN_ID}
+        HAN_LOOPBACK_TEST=${HAN_LOOPBACK_TEST}
+)
+
+pico_add_extra_outputs(main)
+
